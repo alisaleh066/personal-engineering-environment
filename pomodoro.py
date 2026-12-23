@@ -30,6 +30,7 @@ def countdown(minutes, subject):
         s = elapsed % 60
         print("\n" + "-" * 40)
         print(f"Stopped. Completed {m:02d}:{s:02d} of {minutes} min")
+        sys.exit(130)
 
 if __name__ == "__main__":
     if len(sys.argv) >= 3:

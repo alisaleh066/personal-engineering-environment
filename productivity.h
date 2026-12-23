@@ -30,5 +30,7 @@ void pomodoro_timer(void);
 void assignment_tracker(void);
 void grade_calculator(void);
 void study_analytics(void);
+void get_study_stats(int *sessions, double *hours, int *streak);
+int get_next_deadline(char *name, size_t size, int *days_left);
 
 #endif

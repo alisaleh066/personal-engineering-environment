@@ -4,18 +4,22 @@
 #include <math.h>
 #include "settings.h"
 #include "utils.h"
+#include "input.h"
 #include "colors.h"
 
-static Settings cfg = {1, 2, 20};
+Settings app_settings = {1, 2, 20};
 
-extern int get_int(char *p, int mn, int mx);
-extern char get_yn(char *p);
 
-static void load_settings(void) {
+void load_settings(void) {
     FILE *f = fopen("config.txt", "r");
     if (!f) return;
-    fscanf(f, "colors=%d\nrisk=%d\nstudy_goal=%d",
-           &cfg.color_enabled, &cfg.default_risk_pct, &cfg.weekly_study_goal);
+    Settings s;
+    if (fscanf(f, "colors=%d\nrisk=%d\nstudy_goal=%d",
+               &s.color_enabled, &s.default_risk_pct, &s.weekly_study_goal) == 3 &&
+        s.default_risk_pct >= 1 && s.default_risk_pct <= 10 &&
+        s.weekly_study_goal >= 5 && s.weekly_study_goal <= 40) {
+        app_settings = s;
+    }
     fclose(f);
 }
 
@@ -23,7 +27,7 @@ static void save_settings(void) {
     FILE *f = fopen("config.txt", "w");
     if (!f) return;
     fprintf(f, "colors=%d\nrisk=%d\nstudy_goal=%d",
-            cfg.color_enabled, cfg.default_risk_pct, cfg.weekly_study_goal);
+            app_settings.color_enabled, app_settings.default_risk_pct, app_settings.weekly_study_goal);
     fclose(f);
 }
 
@@ -32,32 +36,30 @@ void show_settings(void) {
     print_header("Settings");
     
     printf("Current settings:\n\n");
-    printf("1. Colors:           %s\n", cfg.color_enabled ? "ON" : "OFF");
-    printf("2. Default risk:     %d%%\n", cfg.default_risk_pct);
-    printf("3. Weekly study goal: %d hrs\n", cfg.weekly_study_goal);
+    printf("1. Colors:           %s\n", app_settings.color_enabled ? "ON" : "OFF");
+    printf("2. Default risk:     %d%%\n", app_settings.default_risk_pct);
+    printf("3. Weekly study goal: %d hrs\n", app_settings.weekly_study_goal);
     printf("4. Reset to defaults\n");
     printf("5. Back\n\nChoice: ");
     
     int c;
-    if (scanf("%d", &c) != 1 || c < 1 || c > 5) {
-        flush_input();
+    if (!read_choice(1, 5, &c)) {
         printf("\n*** Invalid - choose 1-5 ***\n");
         go_back();
         return;
     }
-    flush_input();
     
     if (c == 1) {
-        cfg.color_enabled = !cfg.color_enabled;
-        printf("Colors %s\n", cfg.color_enabled ? "enabled" : "disabled");
+        app_settings.color_enabled = !app_settings.color_enabled;
+        printf("Colors %s\n", app_settings.color_enabled ? "enabled" : "disabled");
     } else if (c == 2) {
-        cfg.default_risk_pct = get_int("Default risk (1-10%%): ", 1, 10);
+        app_settings.default_risk_pct = get_int("Default risk (1-10%): ", 1, 10);
     } else if (c == 3) {
-        cfg.weekly_study_goal = get_int("Weekly goal (5-40 hrs): ", 5, 40);
+        app_settings.weekly_study_goal = get_int("Weekly goal (5-40 hrs): ", 5, 40);
     } else if (c == 4) {
-        cfg.color_enabled = 1;
-        cfg.default_risk_pct = 2;
-        cfg.weekly_study_goal = 20;
+        app_settings.color_enabled = 1;
+        app_settings.default_risk_pct = 2;
+        app_settings.weekly_study_goal = 20;
         printf("Reset to defaults\n");
     } else {
         return;
@@ -76,13 +78,11 @@ void show_help(void) {
     printf("3. Back\n\nChoice: ");
     
     int c;
-    if (scanf("%d", &c) != 1 || c < 1 || c > 3) {
-        flush_input();
+    if (!read_choice(1, 3, &c)) {
         printf("\n*** Invalid - choose 1-3 ***\n");
         go_back();
         return;
     }
-    flush_input();
     
     if (c == 3) return;
     
@@ -103,8 +103,9 @@ void show_help(void) {
     } else if (c == 2) {
         printf("File Format Guide\n\n");
         printf("beam_input.txt:\n");
-        printf("  L E I type load\n");
-        printf("  Example: 2.0 200e9 1e-6 1 1000\n\n");
+        printf("  L(m) E(GPa) I(m^4) type load\n");
+        printf("  type 1 = point load (kN), type 2 = uniform load (kN/m)\n");
+        printf("  Example: 2.0 200 1e-6 1 1\n\n");
         printf("rlc_input.txt:\n");
         printf("  R L C\n");
         printf("  Example: 1000 0.01 1e-6\n\n");
@@ -192,7 +193,7 @@ static void run_full_tests(int *passed, int *failed) {
         f = fopen("_test.tmp", "r");
         if (f) {
             char buf[20];
-            fscanf(f, "%s", buf);
+            if (fscanf(f, "%19s", buf) != 1) buf[0] = '\0';
             fclose(f);
             remove("_test.tmp");
             if (strcmp(buf, "test123") == 0) {
@@ -257,13 +258,11 @@ void self_test(void) {
     printf("3. Back\n\nChoice: ");
     
     int c;
-    if (scanf("%d", &c) != 1 || c < 1 || c > 3) {
-        flush_input();
+    if (!read_choice(1, 3, &c)) {
         printf("\n*** Invalid - choose 1-3 ***\n");
         go_back();
         return;
     }
-    flush_input();
     
     if (c == 3) return;
     
@@ -294,13 +293,11 @@ void utilities_menu(void) {
         printf("3. Self-Test\n");
         printf("0. Back\n\nChoice: ");
         
-        if (scanf("%d", &c) != 1 || c < 0 || c > 3) {
-            flush_input();
+        if (!read_choice(0, 3, &c)) {
             printf("\n*** Invalid - choose 0-3 ***\n");
             go_back();
             continue;
         }
-        flush_input();
         
         if (c == 1) show_settings();
         else if (c == 2) show_help();

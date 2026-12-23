@@ -9,9 +9,14 @@
 #define COLOR_CYAN    "\033[36m"
 #define COLOR_BOLD    "\033[1m"
 
-#define PRINT_SUCCESS(msg) printf(COLOR_GREEN "%s" COLOR_RESET "\n", msg)
-#define PRINT_ERROR(msg) printf(COLOR_RED "%s" COLOR_RESET "\n", msg)
-#define PRINT_WARNING(msg) printf(COLOR_YELLOW "%s" COLOR_RESET "\n", msg)
-#define PRINT_INFO(msg) printf(COLOR_CYAN "%s" COLOR_RESET "\n", msg)
+#ifdef __GNUC__
+__attribute__((format(printf, 1, 2)))
+#endif
+void color_printf(const char *fmt, ...);
+
+#define PRINT_SUCCESS(msg) color_printf(COLOR_GREEN "%s" COLOR_RESET "\n", msg)
+#define PRINT_ERROR(msg) color_printf(COLOR_RED "%s" COLOR_RESET "\n", msg)
+#define PRINT_WARNING(msg) color_printf(COLOR_YELLOW "%s" COLOR_RESET "\n", msg)
+#define PRINT_INFO(msg) color_printf(COLOR_CYAN "%s" COLOR_RESET "\n", msg)
 
 #endif

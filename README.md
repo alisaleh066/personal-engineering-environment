@@ -46,7 +46,7 @@ A walkthrough demonstrating mechanical, electrical, control systems calculators,
 ### Data & Reference
 
 #### Formula Library
-- 54 built-in formulas (Electrical, Mechanical, Control, Forex, Statistics, Physics)
+- 53 built-in formulas (Electrical, Mechanical, Control, Forex, Statistics, Physics)
 - Search functionality
 - Browse by category
 - Add your own custom formulas
@@ -97,6 +97,8 @@ chmod +x compile.sh
 ├── analytics.c/h          # Data analysis lab
 ├── settings.c/h           # Settings/help/self-test
 ├── utils.c/h              # Helper functions
+├── input.c/h              # Checked keyboard input
+├── second_order.c/h       # Shared second-order solver
 ├── file_import.c/h        # File loading
 ├── colors.h               # Terminal colors
 ├── types.h                # Data structures

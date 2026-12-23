@@ -8,6 +8,8 @@ typedef struct {
     double data[MAX_POINTS];
     int length;
     char label[MAX_STRING];
+    double step;
+    char x_label[MAX_STRING];
 } DataSeries;
 
 typedef struct {

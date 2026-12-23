@@ -4,24 +4,43 @@
 #include <math.h>
 #include "csv_analyzer.h"
 #include "utils.h"
+#include "input.h"
 #include "colors.h"
 
 static double data[MAX_ROWS];
+static int row_number[MAX_ROWS];
 static int row_count = 0;
 
-extern int get_int(char *p, int mn, int mx);
-extern char get_yn(char *p);
 
-static void sort_data(double *arr, int n) {
-    for (int i = 0; i < n - 1; i++) {
-        for (int j = 0; j < n - i - 1; j++) {
-            if (arr[j] > arr[j + 1]) {
-                double temp = arr[j];
-                arr[j] = arr[j + 1];
-                arr[j + 1] = temp;
-            }
-        }
-    }
+static int compare_doubles(const void *a, const void *b) {
+    double x = *(const double *)a, y = *(const double *)b;
+    return (x > y) - (x < y);
+}
+
+static char *next_field(char **cursor) {
+    char *field = *cursor;
+    if (!field) return NULL;
+    char *comma = strchr(field, ',');
+    if (comma) *comma = '\0';
+    *cursor = comma ? comma + 1 : NULL;
+    return field;
+}
+
+static int parse_cell(const char *cell, double *out) {
+    char *end;
+    double v = strtod(cell, &end);
+    if (end == cell || !isfinite(v)) return 0;
+    while (*end == ' ' || *end == '\t') end++;
+    if (*end != '\0') return 0;
+    *out = v;
+    return 1;
+}
+
+static void fail(FILE *f, const char *msg) {
+    if (f) fclose(f);
+    PRINT_ERROR(msg);
+    printf("\nPress Enter to continue...");
+    wait_enter();
 }
 
 static void analyze_column(void) {
@@ -46,7 +65,7 @@ static void analyze_column(void) {
     
     double sorted[MAX_ROWS];
     for (int i = 0; i < row_count; i++) sorted[i] = data[i];
-    sort_data(sorted, row_count);
+    qsort(sorted, (size_t)row_count, sizeof(sorted[0]), compare_doubles);
     double median = row_count % 2 == 0 ? 
         (sorted[row_count/2 - 1] + sorted[row_count/2]) / 2 : sorted[row_count/2];
     
@@ -64,7 +83,7 @@ static void analyze_column(void) {
     int outliers = 0;
     for (int i = 0; i < row_count; i++) {
         if (fabs(data[i] - mean) > 2 * std_dev) {
-            printf("Row %d: %.4f\n", i + 1, data[i]);
+            printf("Row %d: %.4f\n", row_number[i], data[i]);
             outliers++;
         }
     }
@@ -75,35 +94,29 @@ void csv_analyzer(void) {
     print_header("CSV Analyzer");
     
     char filename[50];
-    printf("Filename: ");
-    if (scanf(" %49s", filename) != 1) {
-        flush_input();
-        printf("\nInvalid input\n");
-        printf("Press Enter to continue...");
-        getchar();
-        return;
-    }
-    flush_input();
+    get_text("Filename: ", filename, sizeof(filename));
     
     FILE *f = fopen(filename, "r");
     if (!f) {
-        PRINT_ERROR("File not found");
-        printf("\nPress Enter to continue...");
-        getchar();
+        fail(NULL, "File not found");
         return;
     }
     
-    char header[200];
-    fgets(header, sizeof(header), f);
+    static char header[MAX_LINE], line[MAX_LINE];
+    if (!fgets(header, sizeof(header), f)) {
+        fail(f, "File is empty");
+        return;
+    }
+    header[strcspn(header, "\r\n")] = '\0';
+    if (header[0] == '\0') {
+        fail(f, "No column names on the first line");
+        return;
+    }
     
     char *cols[MAX_COLS];
     int num_cols = 0;
-    char *token = strtok(header, ",\n");
-    while (token && num_cols < MAX_COLS) {
-        cols[num_cols] = token;
-        num_cols++;
-        token = strtok(NULL, ",\n");
-    }
+    char *cursor = header, *field;
+    while (num_cols < MAX_COLS && (field = next_field(&cursor))) cols[num_cols++] = field;
     
     printf("\nColumns:\n");
     for (int i = 0; i < num_cols; i++) {
@@ -113,20 +126,24 @@ void csv_analyzer(void) {
     int col = get_int("\nAnalyze which? ", 1, num_cols) - 1;
     
     row_count = 0;
-    char line[200];
-    while (fgets(line, sizeof(line), f) && row_count < MAX_ROWS) {
-        char *val = strtok(line, ",\n");
-        for (int i = 0; i < col && val; i++) {
-            val = strtok(NULL, ",\n");
-        }
-        if (val) {
-            data[row_count] = atof(val);
-            row_count++;
-        }
+    int skipped = 0;
+    for (int row = 1; row_count < MAX_ROWS && fgets(line, sizeof(line), f); row++) {
+        line[strcspn(line, "\r\n")] = '\0';
+        if (line[0] == '\0') continue;
+        cursor = line;
+        field = next_field(&cursor);
+        for (int i = 0; i < col && field; i++) field = next_field(&cursor);
+        if (field && parse_cell(field, &data[row_count])) row_number[row_count++] = row;
+        else skipped++;
     }
     fclose(f);
     
     printf("\nLoaded %d rows\n", row_count);
+    if (skipped > 0) printf("Skipped %d rows with a blank or non-numeric value\n", skipped);
+    if (row_count == 0) {
+        fail(NULL, "No numbers in that column");
+        return;
+    }
     analyze_column();
     
     if (get_yn("\nExport stats? (y/n): ") == 'y') {
@@ -149,6 +166,5 @@ void csv_analyzer(void) {
     }
     
     printf("\nPress Enter to continue...");
-    flush_input();
-    getchar();
+    wait_enter();
 }

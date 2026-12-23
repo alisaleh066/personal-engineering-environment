@@ -3,6 +3,7 @@
 #include <string.h>
 #include "formula.h"
 #include "utils.h"
+#include "input.h"
 #include "colors.h"
 
 static Formula formulas[] = {
@@ -68,20 +69,19 @@ static Formula formulas[] = {
 
 static Formula custom[MAX_CUSTOM];
 static int custom_count = 0;
-static int num_formulas = 54;
+static const int num_formulas = sizeof(formulas) / sizeof(formulas[0]);
 
-extern int get_int(char *p, int mn, int mx);
-extern char get_yn(char *p);
 
 static void load_custom(void) {
     FILE *f = fopen("custom_formulas.txt", "r");
     if (!f) return;
     custom_count = 0;
-    while (custom_count < MAX_CUSTOM) {
+    char line[256];
+    while (custom_count < MAX_CUSTOM && fgets(line, sizeof(line), f)) {
         Formula *c = &custom[custom_count];
-        if (fscanf(f, "%49[^|]|%79[^|]|%19[^|]|%29[^\n]\n",
-            c->name, c->formula, c->category, c->units) != 4) break;
-        custom_count++;
+        repair_record(line, 3);
+        if (sscanf(line, "%49[^|]|%79[^|]|%19[^|]|%29[^\n]",
+                   c->name, c->formula, c->category, c->units) == 4) custom_count++;
     }
     fclose(f);
 }
@@ -97,8 +97,8 @@ static void save_custom(void) {
 }
 
 static void display_formula(Formula *f) {
-    printf(COLOR_CYAN "%-25s" COLOR_RESET, f->name);
-    printf(COLOR_BOLD " %s" COLOR_RESET, f->formula);
+    color_printf(COLOR_CYAN "%-25s" COLOR_RESET, f->name);
+    color_printf(COLOR_BOLD " %s" COLOR_RESET, f->formula);
     printf("  [%s]\n", f->units);
 }
 
@@ -108,29 +108,26 @@ static void browse_all(void) {
     
     for (int i = 0; i < num_formulas; i++) {
         if (strcmp(formulas[i].category, last_cat) != 0) {
-            printf("\n" COLOR_YELLOW "=== %s ===" COLOR_RESET "\n", formulas[i].category);
+            color_printf("\n" COLOR_YELLOW "=== %s ===" COLOR_RESET "\n", formulas[i].category);
             strcpy(last_cat, formulas[i].category);
         }
         display_formula(&formulas[i]);
     }
     
     if (custom_count > 0) {
-        printf("\n" COLOR_YELLOW "=== Custom ===" COLOR_RESET "\n");
+        color_printf("\n" COLOR_YELLOW "=== Custom ===" COLOR_RESET "\n");
         for (int i = 0; i < custom_count; i++) {
             display_formula(&custom[i]);
         }
     }
     printf("\nPress Enter to continue...");
-    flush_input();
-    getchar();
+    wait_enter();
 }
 
 static void search_formulas(void) {
     print_header("Search Formulas");
     char query[30];
-    printf("Search term: ");
-    scanf(" %29[^\n]", query);
-    flush_input();
+    get_text("Search term: ", query, sizeof(query));
     
     printf("\nResults:\n\n");
     int found = 0;
@@ -154,8 +151,7 @@ static void search_formulas(void) {
     else printf("\n%d formula(s) found.\n", found);
     
     printf("\nPress Enter to continue...");
-    flush_input();
-    getchar();
+    wait_enter();
 }
 
 static void by_category(void) {
@@ -165,7 +161,7 @@ static void by_category(void) {
     if (c == 7) return;
     
     char *cats[] = {"", "Electrical", "Mechanical", "Control", "Forex", "Statistics", "Physics"};
-    printf("\n" COLOR_YELLOW "=== %s Formulas ===" COLOR_RESET "\n\n", cats[c]);
+    color_printf("\n" COLOR_YELLOW "=== %s Formulas ===" COLOR_RESET "\n\n", cats[c]);
     
     for (int i = 0; i < num_formulas; i++) {
         if (strcmp(formulas[i].category, cats[c]) == 0) {
@@ -173,44 +169,33 @@ static void by_category(void) {
         }
     }
     printf("\nPress Enter to continue...");
-    flush_input();
-    getchar();
+    wait_enter();
 }
 
 static void add_custom(void) {
     if (custom_count >= MAX_CUSTOM) {
         PRINT_ERROR("Custom formula limit reached");
         printf("\nPress Enter to continue...");
-        flush_input();
-        getchar();
+        wait_enter();
         return;
     }
     
     print_header("Add Custom Formula");
     Formula *c = &custom[custom_count];
     
-    printf("Formula name: ");
-    scanf(" %49[^\n]", c->name);
-    flush_input();
+    get_text("Formula name: ", c->name, sizeof(c->name));
     
-    printf("Formula (e.g. F = m * a): ");
-    scanf(" %79[^\n]", c->formula);
-    flush_input();
+    get_text("Formula (e.g. F = m * a): ", c->formula, sizeof(c->formula));
     
-    printf("Category: ");
-    scanf(" %19[^\n]", c->category);
-    flush_input();
+    get_text("Category: ", c->category, sizeof(c->category));
     
-    printf("Units: ");
-    scanf(" %29[^\n]", c->units);
-    flush_input();
+    get_text("Units: ", c->units, sizeof(c->units));
     
     custom_count++;
     save_custom();
     PRINT_SUCCESS("Formula added!");
     printf("\nPress Enter to continue...");
-    flush_input();
-    getchar();
+    wait_enter();
 }
 
 void formula_library(void) {
@@ -226,12 +211,11 @@ void formula_library(void) {
         printf("0. Back\n\n");
         printf("Choice: ");
         
-        if (scanf("%d", &c) != 1 || c < 0 || c > 4) {
-            flush_input();
-            printf(COLOR_RED "Invalid input. Please enter 0-4.\n" COLOR_RESET);
+        if (!read_choice(0, 4, &c)) {
+            color_printf(COLOR_RED "Invalid input. Please enter 0-4.\n" COLOR_RESET);
+            go_back();
             continue;
         }
-        flush_input();
         
         if (c == 1) browse_all();
         else if (c == 2) search_formulas();
@@ -243,7 +227,7 @@ void formula_library(void) {
 
 void formula_library_filtered(const char *category) {
     print_header("Related Formulas");
-    printf(COLOR_YELLOW "=== %s Formulas ===" COLOR_RESET "\n\n", category);
+    color_printf(COLOR_YELLOW "=== %s Formulas ===" COLOR_RESET "\n\n", category);
     
     int found = 0;
     for (int i = 0; i < num_formulas; i++) {
@@ -257,6 +241,5 @@ void formula_library_filtered(const char *category) {
     else printf("\n%d formula(s) shown.\n", found);
     
     printf("\nPress Enter to continue...");
-    flush_input();
-    getchar();
+    wait_enter();
 }
