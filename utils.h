@@ -3,12 +3,21 @@
 
 #include <time.h>
 
+#ifdef _WIN32
+#define PYTHON "python"
+#define PYTHON_CHECK PYTHON " --version > NUL 2>&1"
+#else
+#define PYTHON "python3"
+#define PYTHON_CHECK PYTHON " --version > /dev/null 2>&1"
+#endif
+
 typedef struct {
     const char *from;
     const char *to;
     double factor;
 } Conversion;
 
+void setup_console(void);
 void clear_screen(void);
 void print_header(const char *title);
 void print_separator(void);

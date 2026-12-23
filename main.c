@@ -17,6 +17,7 @@ extern void show_overview(void);
 
 int main(void) {
     int choice;
+    setup_console();
     load_settings();
     while (1) {
         print_header("Personal Engineering Environment");

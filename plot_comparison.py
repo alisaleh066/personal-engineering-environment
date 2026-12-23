@@ -13,7 +13,7 @@ for i, filename in enumerate(sys.argv[1:]):
     x_data = []
     y_data = []
     
-    with open(filename, 'r') as f:
+    with open(filename, 'r', encoding='utf-8') as f:
         reader = csv.reader(f)
         header = next(reader)
         label = header[1] if len(header) > 1 else f"Series {i+1}"

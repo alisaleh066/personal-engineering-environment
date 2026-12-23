@@ -6,6 +6,7 @@
 #include <time.h>
 #ifdef _WIN32
 #include <process.h>
+#include <windows.h>
 #else
 #include <unistd.h>
 #include <sys/wait.h>
@@ -30,6 +31,17 @@ void color_printf(const char *fmt, ...) {
             putchar(*s);
         }
     }
+}
+
+void setup_console(void) {
+#ifdef _WIN32
+    HANDLE console = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD mode;
+    SetConsoleOutputCP(CP_UTF8);
+    if (GetConsoleMode(console, &mode)) {
+        SetConsoleMode(console, mode | 0x0004);
+    }
+#endif
 }
 
 void clear_screen(void) {
@@ -81,7 +93,7 @@ int run_python(const char *script, const char *arg1, const char *arg2) {
     for (char *s = quoted1 + 1; s[0] && s[1]; s++) if (*s == '"') *s = '\'';
     for (char *s = quoted2 + 1; s[0] && s[1]; s++) if (*s == '"') *s = '\'';
     void (*previous)(int) = signal(SIGINT, SIG_IGN);
-    int status = (int)_spawnlp(_P_WAIT, "python3", "python3", script, quoted1,
+    int status = (int)_spawnlp(_P_WAIT, PYTHON, PYTHON, script, quoted1,
                                arg2 ? quoted2 : NULL, NULL);
     signal(SIGINT, previous);
     return status;
@@ -90,7 +102,7 @@ int run_python(const char *script, const char *arg1, const char *arg2) {
     pid_t child = fork();
     if (child == 0) {
         signal(SIGINT, SIG_DFL);
-        execlp("python3", "python3", script, arg1, arg2, (char *)NULL);
+        execlp(PYTHON, PYTHON, script, arg1, arg2, (char *)NULL);
         _exit(127);
     }
 
