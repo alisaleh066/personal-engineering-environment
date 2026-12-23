@@ -24,7 +24,7 @@ for i, filename in enumerate(sys.argv[1:]):
     
     ax.plot(x_data, y_data, color=colors[i % 3], linewidth=2, label=label, alpha=0.8)
 
-ax.set_xlabel('Index', fontsize=12)
+ax.set_xlabel(header[0], fontsize=12)
 ax.set_ylabel('Value', fontsize=12)
 ax.set_title('Multi-Domain Comparison', fontsize=14, fontweight='bold')
 ax.grid(True, alpha=0.3)

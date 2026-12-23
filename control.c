@@ -4,16 +4,15 @@
 #include <math.h>
 #include "control.h"
 #include "utils.h"
+#include "input.h"
 #include "colors.h"
+#include "second_order.h"
 
 #define PI 3.14159265359
 
 static SystemParams sys = {0};
 static PIDConfig pid = {0};
 
-extern double get_double(char *p, int pos);
-extern int get_int(char *p, int mn, int mx);
-extern char get_yn(char *p);
 
 static void calc_response(double zeta, double wn, SystemParams *s) {
     s->zeta = zeta;
@@ -29,7 +28,7 @@ static void calc_response(double zeta, double wn, SystemParams *s) {
     }
     
     s->rise_time = (1.8) / wn;
-    s->settle_time = 4.0 / (zeta * wn);
+    s->settle_time = second_order_settling(zeta, wn);
 }
 
 static void display_response(SystemParams *s) {
@@ -46,30 +45,23 @@ static void display_response(SystemParams *s) {
     else printf("Overdamped\n");
 }
 
-static void export_step_csv(SystemParams *s) {
+static double zeta_from_overshoot(double percent) {
+    double l = log(percent / 100);
+    return sqrt(l * l / (PI * PI + l * l));
+}
+
+static int export_step_csv(const SystemParams *s) {
     FILE *f = fopen("step_response.csv", "w");
-    if (!f) return;
+    if (!f) return 0;
     
     fprintf(f, "Time,Response\n");
-    double dt = s->settle_time * 1.5 / MAX_POINTS;
-    double wd = s->omega_n * sqrt(1 - s->zeta * s->zeta);
-    
+    double dt = second_order_window(s->zeta, s->omega_n) / (MAX_POINTS - 1);
     for (int i = 0; i < MAX_POINTS; i++) {
         double t = i * dt;
-        double y;
-        
-        if (s->zeta < 1.0) {
-            double phi = atan(s->zeta / sqrt(1 - s->zeta * s->zeta));
-            y = 1 - (exp(-s->zeta * s->omega_n * t) / sqrt(1 - s->zeta * s->zeta)) 
-                * sin(wd * t + phi);
-        } else {
-            double r1 = -s->omega_n * (s->zeta + sqrt(s->zeta * s->zeta - 1));
-            double r2 = -s->omega_n * (s->zeta - sqrt(s->zeta * s->zeta - 1));
-            y = 1 + (r1 * exp(r2 * t) - r2 * exp(r1 * t)) / (r2 - r1);
-        }
-        fprintf(f, "%.4f,%.4f\n", t, y);
+        fprintf(f, "%.8g,%.6f\n", t, second_order_step(s->zeta, s->omega_n, t));
     }
     fclose(f);
+    return 1;
 }
 
 void second_order_designer(void) {
@@ -84,15 +76,15 @@ void second_order_designer(void) {
     if (c == 3) return;
     
     if (c == 1) {
-        double z = get_double("Damping ratio (zeta, 0.1-2.0): ", 0);
-        double w = get_double("Natural frequency (wn, rad/s): ", 0);
+        double z = get_double_range("Damping ratio (zeta, 0.01-10): ", 0.01, 10);
+        double w = get_double("Natural frequency (wn, rad/s): ", 1);
         calc_response(z, w, &sys);
         
     } else {
-        double ts = get_double("Desired settling time (s): ", 0);
-        double mp = get_double("Desired overshoot (%%): ", 0);
+        double ts = get_double("Desired settling time (s): ", 1);
+        double mp = get_double_range("Desired overshoot (%): ", 0.01, 99);
         
-        double z = sqrt(log(mp/100) * log(mp/100) / (PI*PI + log(mp/100) * log(mp/100)));
+        double z = zeta_from_overshoot(mp);
         double w = 4.0 / (z * ts);
         
         printf("\nCalculated parameters:\n");
@@ -103,18 +95,20 @@ void second_order_designer(void) {
     display_response(&sys);
     
     if (get_yn("Export step response? (y/n): ") == 'y') {
-        export_step_csv(&sys);
-        printf("Saved to step_response.csv\n");
-        
-        if (get_yn("Generate plot? (y/n): ") == 'y') {
-            system("python3 plot_step.py step_response.csv");
+        if (!export_step_csv(&sys)) {
+            PRINT_ERROR("Could not write step_response.csv");
+        } else {
+            printf("Saved to step_response.csv\n");
+            if (get_yn("Generate plot? (y/n): ") == 'y' &&
+                run_python("plot_step.py", "step_response.csv", NULL) != 0) {
+                PRINT_ERROR("Failed to generate plot");
+            }
         }
     }
     
     printf("\n[F] View Control Formulas  [Enter] Back\n");
-    flush_input();
     char input[10];
-    fgets(input, sizeof(input), stdin);
+    read_line(input, sizeof(input));
     if (input[0] == 'F' || input[0] == 'f') {
         extern void formula_library_filtered(const char *cat);
         formula_library_filtered("Control");
@@ -136,25 +130,25 @@ void step_response_calc(void) {
     double z, w;
     
     if (c == 1) {
-        double mp = get_double("Overshoot (%%): ", 0);
-        double tp = get_double("Peak time (s): ", 0);
+        double mp = get_double_range("Overshoot (%): ", 0.01, 99);
+        double tp = get_double("Peak time (s): ", 1);
         
-        z = sqrt(log(mp/100) * log(mp/100) / (PI*PI + log(mp/100) * log(mp/100)));
+        z = zeta_from_overshoot(mp);
         double wd = PI / tp;
         w = wd / sqrt(1 - z * z);
         
     } else if (c == 2) {
-        double ts = get_double("Settling time (s): ", 0);
-        double mp = get_double("Overshoot (%%): ", 0);
+        double ts = get_double("Settling time (s): ", 1);
+        double mp = get_double_range("Overshoot (%): ", 0.01, 99);
         
-        z = sqrt(log(mp/100) * log(mp/100) / (PI*PI + log(mp/100) * log(mp/100)));
+        z = zeta_from_overshoot(mp);
         w = 4.0 / (z * ts);
         
     } else {
-        double tr = get_double("Rise time (s): ", 0);
-        double mp = get_double("Overshoot (%%): ", 0);
+        double tr = get_double("Rise time (s): ", 1);
+        double mp = get_double_range("Overshoot (%): ", 0.01, 99);
         
-        z = sqrt(log(mp/100) * log(mp/100) / (PI*PI + log(mp/100) * log(mp/100)));
+        z = zeta_from_overshoot(mp);
         w = 1.8 / tr;
     }
     
@@ -166,8 +160,7 @@ void step_response_calc(void) {
     display_response(&sys);
     
     printf("\nPress Enter to continue...");
-    flush_input();
-    getchar();
+    wait_enter();
 }
 
 void pid_tuner(void) {
@@ -178,8 +171,8 @@ void pid_tuner(void) {
     printf("2. Increase Kp until sustained oscillation\n");
     printf("3. Record Ku and Tu\n\n");
     
-    double Ku = get_double("Ultimate Gain (Ku): ", 0);
-    double Tu = get_double("Ultimate Period (Tu, seconds): ", 0);
+    double Ku = get_double("Ultimate Gain (Ku): ", 1);
+    double Tu = get_double("Ultimate Period (Tu, seconds): ", 1);
     
     printf("\nZiegler-Nichols Tuning:\n\n");
     
@@ -199,9 +192,7 @@ void pid_tuner(void) {
     printf("  Kd = %.3f\n", pid.Kd);
     
     if (get_yn("\nSave PID config? (y/n): ") == 'y') {
-        printf("Config name: ");
-        scanf(" %29[^\n]", pid.name);
-        flush_input();
+        get_text("Config name: ", pid.name, sizeof(pid.name));
         
         FILE *f = fopen("pid_configs.txt", "a");
         if (f) {
@@ -212,8 +203,7 @@ void pid_tuner(void) {
         }
     }
     printf("\nPress Enter to continue...");
-    flush_input();
-    getchar();
+    wait_enter();
 }
 
 void control_suite(void) {
@@ -225,14 +215,12 @@ void control_suite(void) {
         printf("3. PID Tuner\n");
         printf("0. Back\n\nChoice: ");
         
-        if (scanf("%d", &c) != 1 || c < 0 || c > 3) {
-            flush_input();
+        if (!read_choice(0, 3, &c)) {
             printf("\nInvalid input, try 0-3\n");
             printf("Press Enter to continue...");
-            getchar();
+            wait_enter();
             continue;
         }
-        flush_input();
         
         if (c == 1) second_order_designer();
         else if (c == 2) step_response_calc();

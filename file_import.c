@@ -12,7 +12,7 @@ int load_beam_params(double *L, double *E, double *I, int *type, double *load) {
     if (fscanf(f, "%lf", load) != 1) { fclose(f); return 0; }
     
     fclose(f);
-    return 1;
+    return *L > 0 && *E > 0 && *I > 0 && *load > 0 && (*type == 1 || *type == 2);
 }
 
 int load_rlc_params(double *R, double *L, double *C) {
@@ -24,7 +24,7 @@ int load_rlc_params(double *R, double *L, double *C) {
     if (fscanf(f, "%lf", C) != 1) { fclose(f); return 0; }
     
     fclose(f);
-    return 1;
+    return *R > 0 && *L > 0 && *C > 0;
 }
 
 int load_rc_params(double *R, double *C) {

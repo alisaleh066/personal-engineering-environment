@@ -4,11 +4,10 @@
 #include "analytics.h"
 #include "types.h"
 #include "utils.h"
+#include "input.h"
 
 extern DataSeries global_series[3];
 extern int global_count;
-extern double get_double(char *p, int pos);
-extern int get_int(char *p, int mn, int mx);
 extern void plot_ascii(DataSeries *d);
 extern void save_to_file(DataSeries *d);
 
@@ -57,7 +56,7 @@ void analytics_suite(void) {
         printf("No data stored.\n");
         printf("Run simulations and select 'Send to Analytics Lab'.\n");
         printf("\nPress Enter to continue...");
-        getchar();
+        wait_enter();
         return; 
     }
     
@@ -68,14 +67,12 @@ void analytics_suite(void) {
     
     printf("\n1. Plot single  2. Plot all  3. Export  4. Clear  5. Back\nSelect: ");
     int c;
-    if (scanf("%d", &c) != 1 || c < 1 || c > 5) {
-        flush_input();
+    if (!read_choice(1, 5, &c)) {
         printf("\nInvalid input, try 1-5\n");
         printf("Press Enter to continue...");
-        getchar();
+        wait_enter();
         return;
     }
-    flush_input();
     
     if (c == 5) return;
     
@@ -83,26 +80,26 @@ void analytics_suite(void) {
         int s = get_int("Plot which? ", 1, global_count); 
         plot_ascii(&global_series[s-1]); 
         printf("\nPress Enter to continue...");
-        getchar();
+        wait_enter();
     } else if (c == 2) {
         if (global_count < 2) {
             printf("\nNeed at least 2 series\n");
             printf("Press Enter to continue...");
-            getchar();
+            wait_enter();
         } else {
             plot_multiple();
             printf("\nPress Enter to continue...");
-            getchar();
+            wait_enter();
         }
     } else if (c == 3) { 
         int s = get_int("Export which? ", 1, global_count); 
         save_to_file(&global_series[s-1]); 
         printf("\nPress Enter to continue...");
-        getchar();
+        wait_enter();
     } else if (c == 4) { 
         global_count = 0; 
         printf("\nData cleared\n"); 
         printf("Press Enter to continue");
-        getchar();
+        wait_enter();
     }
 }

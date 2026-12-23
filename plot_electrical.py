@@ -22,7 +22,7 @@ with open(filename, 'r') as f:
 
 plt.figure(figsize=(10, 6))
 plt.plot(x_data, y_data, 'r-', linewidth=2, label=label)
-plt.xlabel('Time Step', fontsize=12)
+plt.xlabel(header[0], fontsize=12)
 plt.ylabel(label, fontsize=12)
 plt.title('Electrical Circuit Response', fontsize=14, fontweight='bold')
 plt.grid(True, alpha=0.3)

@@ -4,18 +4,18 @@
 #include <string.h>
 #include "types.h"
 #include "utils.h"
+#include "input.h"
 #include "colors.h"
 #include "file_import.h"
+#include "second_order.h"
 
 #define PI 3.14159265359
 
 extern DataSeries global_series[3];
 extern int global_count;
-extern double get_double(char *p, int pos);
-extern int get_int(char *p, int mn, int mx);
-extern char get_yn(char *p);
 extern void plot_ascii(DataSeries *d);
 extern void save_to_lab(DataSeries *d, char *msg);
+extern void export_series(DataSeries *d, const char *script);
 
 typedef struct { char pair[10]; double pip_value; int pip_decimal; } CurrencyPair;
 typedef struct { char name[20]; double value; char unit[10]; } Component;
@@ -25,60 +25,34 @@ Component c_presets[4] = {{"1µF", 1e-6, "F"}, {"10µF", 1e-5, "F"}, {"100µF", 
 Component l_presets[4] = {{"1mH", 1e-3, "H"}, {"10mH", 1e-2, "H"}, {"100mH", 1e-1, "H"}, {"1H", 1, "H"}};
 
 void save_to_file_electrical(DataSeries *d) {
-    if (get_yn("Save to file? (y/n): ") != 'y') return;
-    char fname[50]; 
-    printf("Filename: "); 
-    scanf("%s", fname);
-    flush_input(); 
-    strcat(fname, ".csv");
-    
-    FILE *f = fopen(fname, "w");
-    if (!f) { printf("Error opening file\n"); return; }
-    fprintf(f, "Index,%s\n", d->label);
-    for (int i = 0; i < d->length; i++) fprintf(f, "%d,%.6f\n", i, d->data[i]);
-    fclose(f); 
-    printf("Saved to %s\n", fname);
-    
-    if (get_yn("Generate graph? (y/n): ") == 'y') {
-        char cmd[200];
-        sprintf(cmd, "python3 plot_electrical.py %s", fname);
-        int result = system(cmd);
-        if (result == 0) {
-            printf("Graph generated\n");
-        } else {
-            printf("Failed to generate graph\n");
-        }
-    }
+    export_series(d, "plot_electrical.py");
 }
 
 void rlc_transient(DataSeries *s, double zeta, double wn) {
-    double dt = 0.0001; s->length = 2000;
-    for (int i = 0; i < s->length; i++) {
-        double t = i * dt, e = exp(-zeta * wn * t);
-        if (zeta < 1) {
-            double wd = wn * sqrt(1 - zeta*zeta);
-            s->data[i] = 1 - e * (cos(wd * t) + zeta/sqrt(1 - zeta*zeta) * sin(wd * t));
-        } else s->data[i] = 1 - e * (1 + zeta * wn * t);
-    }
+    s->length = 2000;
+    s->step = second_order_window(zeta, wn) / (s->length - 1);
+    strcpy(s->x_label, "Time (s)");
+    for (int i = 0; i < s->length; i++) s->data[i] = second_order_step(zeta, wn, i * s->step);
 }
 
 void rc_charge_curve(DataSeries *s, double tau) {
     s->length = 1000; double dt = 5 * tau / 999;
+    s->step = dt; strcpy(s->x_label, "Time (s)");
     for (int i = 0; i < s->length; i++) s->data[i] = 10 * (1 - exp(-i * dt / tau));
 }
 
 static void unit_converter(void) {
-    print_header("Unit Converter");
-    printf("1. mA ↔ A\n2. mH ↔ H\n3. µF ↔ F\n4. kΩ ↔ Ω\n5. Back\nSelect: ");
-    int c = get_int("", 1, 5); if (c == 5) return;
-    double v = get_double("Value: ", 0);
-    if (c == 1) printf("= %.4f %s\n", v * (v < 100 ? 0.001 : 1000), v < 100 ? "A" : "mA");
-    else if (c == 2) printf("= %.6f %s\n", v * (v < 10 ? 0.001 : 1000), v < 10 ? "H" : "mH");
-    else if (c == 3) printf("= %.9f %s\n", v * (v < 1000 ? 1e-6 : 1e6), v < 1000 ? "F" : "µF");
-    else if (c == 4) printf("= %.2f %s\n", v * (v < 10000 ? 0.001 : 1000), v < 10000 ? "kΩ" : "Ω");
-    printf("\nPress Enter to continue...");
-    flush_input();
-    getchar();
+    static const Conversion list[] = {
+        {"mA", "A", 1e-3},
+        {"A", "mA", 1e3},
+        {"mH", "H", 1e-3},
+        {"H", "mH", 1e3},
+        {"µF", "F", 1e-6},
+        {"F", "µF", 1e6},
+        {"kΩ", "Ω", 1e3},
+        {"Ω", "kΩ", 1e-3}
+    };
+    run_converter(list, sizeof(list) / sizeof(list[0]));
 }
 
 static void quick_calc(void) {
@@ -93,8 +67,7 @@ static void quick_calc(void) {
     else if (c == 4) { double f = get_double("f (Hz): ", 1), C = get_double("C (F): ", 1); printf("XC = %.2f Ω\n", 1/(2*PI*f*C)); }
     
     printf("\nPress Enter to continue...");
-    flush_input();
-    getchar();
+    wait_enter();
 }
 
 static void rlc_circuit_sim(void) {
@@ -108,7 +81,7 @@ static void rlc_circuit_sim(void) {
     if (input_mode == 2) {
         if (load_rlc_params(&R, &L, &C)) {
             printf("Parameters loaded from file\n");
-            printf("R=%.0fΩ, L=%.3fH, C=%.6fF\n", R, L, C);
+            printf("R=%.4gΩ, L=%.4gH, C=%.4gF\n", R, L, C);
         } else {
             printf("Could not load file, using manual input\n");
             input_mode = 1;
@@ -146,15 +119,14 @@ static void rlc_circuit_sim(void) {
     else printf("Critically damped\n");
     
     char log_msg[200];
-    sprintf(log_msg, "R=%.0fΩ, L=%.3fH, C=%.6fF, ζ=%.3f", R, L, C, zeta);
+    snprintf(log_msg, sizeof(log_msg), "R=%.4gΩ, L=%.4gH, C=%.4gF, ζ=%.4g", R, L, C, zeta);
     log_simulation("Electrical", "RLC Circuit", log_msg);
     
     plot_ascii(&s); 
     save_to_file_electrical(&s); 
     save_to_lab(&s, "RLC saved"); 
     printf("\nPress Enter to continue...");
-    flush_input();
-    getchar();
+    wait_enter();
 }
 
 static void rc_circuit_sim(void) {
@@ -176,15 +148,14 @@ static void rc_circuit_sim(void) {
     save_to_file_electrical(&s); 
     save_to_lab(&s, "RC saved"); 
     printf("\nPress Enter to continue...");
-    flush_input();
-    getchar();
+    wait_enter();
 }
 
 static void buck_converter_designer(void) {
     print_header("Buck Converter Designer");
     double Vin = get_double("Vin (V): ", 1);
     double Vout = get_double("Vout (V) < Vin: ", 1);
-    while (Vout >= Vin) { printf("Must be < Vin: "); scanf("%lf", &Vout); }
+    while (Vout >= Vin) Vout = get_double("Must be < Vin: ", 1);
     double Iload = get_double("Load current (A): ", 1);
     double f = get_double("fsw (kHz): ", 1); double fsw = f*1000;
 
@@ -196,8 +167,7 @@ static void buck_converter_designer(void) {
 
     printf("\nSchematic:\n  Vin ──┬──SW──┬──L──┬── Vout\n        │      D     C──Load\n       GND    GND   GND\n");
     printf("\nPress Enter to continue...");
-    flush_input();
-    getchar();
+    wait_enter();
 }
 
 void electrical_suite(void) {
@@ -206,14 +176,12 @@ void electrical_suite(void) {
         print_header("Electrical Calculator");
         printf("1. RLC Transient\n2. RC Charge\n3. Buck Converter\n4. Unit Converter\n5. Quick Calculator\n6. Back\n\nSelect: ");
         
-        if (scanf("%d", &c) != 1 || c < 1 || c > 6) {
-            flush_input();
+        if (!read_choice(1, 6, &c)) {
             printf("\nInvalid input, try 1-6\n");
             printf("Press Enter to continue...");
-            getchar();
+            wait_enter();
             continue;
         }
-        flush_input();
         
         if (c == 1) rlc_circuit_sim();
         else if (c == 2) rc_circuit_sim();

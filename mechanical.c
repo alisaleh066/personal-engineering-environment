@@ -4,8 +4,10 @@
 #include <string.h>
 #include "types.h"
 #include "utils.h"
+#include "input.h"
 #include "colors.h"
 #include "file_import.h"
+#include "second_order.h"
 
 #define PI 3.14159265359
 
@@ -14,28 +16,6 @@ int global_count = 0;
 
 typedef struct { char name[30]; double E_GPa; } Material;
 Material presets[5] = {{"Steel", 200.0}, {"Aluminum", 70.0}, {"Concrete", 30.0}, {"Wood", 11.0}, {"Titanium", 110.0}};
-
-double get_double(char *p, int pos) {
-    double v; printf("%s", p);
-    while (scanf("%lf", &v) != 1 || (pos && v <= 0)) { printf("Invalid - positive number: "); flush_input(); }
-    return v;
-}
-
-int get_int(char *p, int mn, int mx) {
-    int v; printf("%s", p);
-    while (scanf("%d", &v) != 1 || v < mn || v > mx) { printf("Invalid - choose %d-%d: ", mn, mx); flush_input(); }
-    return v;
-}
-
-char get_yn(char *p) {
-    char c;
-    do {
-        printf("%s", p);
-        if (scanf(" %c", &c) != 1) { flush_input(); c = 0; }
-        if (c != 'y' && c != 'Y' && c != 'n' && c != 'N') printf("Invalid - type y or n\n");
-    } while (c != 'y' && c != 'Y' && c != 'n' && c != 'N');
-    return c;
-}
 
 void plot_ascii(DataSeries *d) {
     double max = d->data[0], min = d->data[0];
@@ -51,33 +31,31 @@ void plot_ascii(DataSeries *d) {
         printf("\n");
     }
     printf("        +"); for (int i = 0; i < 50; i++) printf("-"); printf("\n");
+    printf("         0 to %g  %s\n", d->step * (d->length - 1), d->x_label);
 }
 
-void save_to_file(DataSeries *d) {
+void export_series(DataSeries *d, const char *script) {
     if (get_yn("Save to file? (y/n): ") != 'y') return;
-    char fname[50]; 
-    printf("Filename (no spaces): "); 
-    scanf("%s", fname); 
-    flush_input();
-    strcat(fname, ".csv");
+    char name[46];
+    char fname[50];
+    get_text("Filename: ", name, sizeof(name));
+    snprintf(fname, sizeof(fname), "%s.csv", name);
     
     FILE *f = fopen(fname, "w");
     if (!f) { printf("Error opening file\n"); return; }
-    fprintf(f, "Index,%s\n", d->label);
-    for (int i = 0; i < d->length; i++) fprintf(f, "%d,%.6f\n", i, d->data[i]);
-    fclose(f); 
+    fprintf(f, "%s,%s\n", d->x_label, d->label);
+    for (int i = 0; i < d->length; i++) fprintf(f, "%.8g,%.6f\n", i * d->step, d->data[i]);
+    fclose(f);
     printf("Saved to %s\n", fname);
     
     if (get_yn("Generate graph? (y/n): ") == 'y') {
-        char cmd[200];
-        sprintf(cmd, "python3 plot_mechanical.py %s", fname);
-        int result = system(cmd);
-        if (result == 0) {
-            printf("Graph generated\n");
-        } else {
-            printf("Failed to generate graph\n");
-        }
+        if (run_python(script, fname, NULL) == 0) printf("Graph generated\n");
+        else printf("Failed to generate graph\n");
     }
+}
+
+void save_to_file(DataSeries *d) {
+    export_series(d, "plot_mechanical.py");
 }
 
 void save_to_lab(DataSeries *d, char *msg) {
@@ -100,14 +78,15 @@ void compare_lab(void) {
 }
 
 static void unit_converter(void) {
-    print_header("Unit Converter");
-    printf("1. mm ↔ inches\n2. GPa ↔ PSI\n3. kN ↔ lbf\n4. Back\nSelect: ");
-    int c = get_int("", 1, 4); if (c == 4) return;
-    double v = get_double("Value: ", 0);
-    if (c == 1) printf("= %.4f %s\n", v * (v < 100 ? 0.03937 : 25.4), v < 100 ? "inches" : "mm");
-    else if (c == 2) printf("= %.2f %s\n", v * (v < 1000 ? 145037.7 : 0.00000689476), v < 1000 ? "PSI" : "GPa");
-    else if (c == 3) printf("= %.2f %s\n", v * (v < 10000 ? 224.809 : 0.00444822), v < 10000 ? "lbf" : "kN");
-    go_back();
+    static const Conversion list[] = {
+        {"mm", "inches", 1 / 25.4},
+        {"inches", "mm", 25.4},
+        {"GPa", "PSI", 145037.738},
+        {"PSI", "GPa", 1 / 145037.738},
+        {"kN", "lbf", 224.808943},
+        {"lbf", "kN", 1 / 224.808943}
+    };
+    run_converter(list, sizeof(list) / sizeof(list[0]));
 }
 
 static void quick_calc(void) {
@@ -132,10 +111,9 @@ static void cantilever_beam_deflection(void) {
     if (input_mode == 2) {
         if (load_beam_params(&L, &E, &I, &t, &load)) {
             printf("Parameters loaded from file\n");
-            printf("L=%.2fm, E=%.0fGPa, I=%.4fm⁴, Type=%d, Load=%.2f\n", L, E/1e9, I, t, load);
+            printf("L=%.4gm, E=%.4gGPa, I=%.4gm⁴, Type=%d, Load=%.4g %s\n", L, E, I, t, load, t == 1 ? "kN" : "kN/m");
             E *= 1e9;
-            if (t == 1) load *= 1000;
-            else load *= 1000;
+            load *= 1000;
         } else {
             printf("Could not load file, using manual input\n");
             input_mode = 1;
@@ -155,6 +133,7 @@ static void cantilever_beam_deflection(void) {
     }
     
     DataSeries d; strcpy(d.label, "Deflection (mm)"); d.length = 100;
+    strcpy(d.x_label, "Position (m)"); d.step = L / 99;
     
     if (t == 1) {
         printf("\nδ(x) = Px²(3L-x)/(6EI)\n");
@@ -176,7 +155,7 @@ static void cantilever_beam_deflection(void) {
     }
     
     char log_msg[200];
-    sprintf(log_msg, "L=%.2fm, E=%.0fGPa, Max=%.4fmm", L, E/1e9, d.data[99]);
+    snprintf(log_msg, sizeof(log_msg), "L=%.4gm, E=%.4gGPa, Max=%.4gmm", L, E/1e9, d.data[99]);
     log_simulation("Mechanical", "Beam Deflection", log_msg);
     
     plot_ascii(&d); 
@@ -186,13 +165,15 @@ static void cantilever_beam_deflection(void) {
 }
 
 void spring_mass_damper(DataSeries *s, double zeta, double wn) {
-    double dt = 0.01; s->length = 1000;
-    for (int i = 0; i < s->length; i++) s->data[i] = exp(-zeta * wn * i * dt) * cos(wn * sqrt(1 - zeta*zeta) * i * dt);
+    s->length = 1000;
+    s->step = second_order_window(zeta, wn) / (s->length - 1);
+    strcpy(s->x_label, "Time (s)");
+    for (int i = 0; i < s->length; i++) s->data[i] = second_order_release(zeta, wn, i * s->step);
 }
 
 static void spring_mass_damper_sim(void) {
     print_header("Spring-Mass-Damper");
-    double m = get_double("Mass m (kg): ", 1), k = get_double("Spring k (N/m): ", 1), c = get_double("Damping c (Ns/m): ", 0);
+    double m = get_double("Mass m (kg): ", 1), k = get_double("Spring k (N/m): ", 1), c = get_double_range("Damping c (Ns/m): ", 0, 1e12);
     double wn = sqrt(k/m), zeta = c/(2*sqrt(m*k));
     printf("\nωₙ = %.3f rad/s | ζ = %.3f → %s\n", wn, zeta, zeta < 0.95 ? "underdamped" : zeta < 1.05 ? "critical" : "overdamped");
     if (zeta < 0.7) printf("Underdamped (oscillatory)\n");
@@ -202,19 +183,32 @@ static void spring_mass_damper_sim(void) {
 
 static void simple_pendulum_sim(void) {
     print_header("Simple Pendulum");
-    double L = get_double("Length L (m): ", 1), th0 = get_double("Initial angle θ₀ (degrees): ", 0), b = get_double("Damping b (1/s, 0=none): ", 0);
-    double th = th0 * PI / 180, g = 9.81, w0 = sqrt(g/L);
+    double L = get_double("Length L (m): ", 1);
+    double th0 = get_double_range("Initial angle θ₀ (degrees): ", -180, 180);
+    double b = get_double_range("Damping b (1/s, 0=none): ", 0, 1e6);
+    double th = th0 * PI / 180, g = 9.81, w0 = sqrt(g/L), zeta = b / (2*w0);
+    int linear = fabs(th0) <= 15;
     printf("\nPeriod ≈ %.3f s\n", 2*PI/w0);
-    DataSeries s; strcpy(s.label, "Angle θ(t) (rad)"); s.length = 1000; double dt = 0.01;
-    if (th0 <= 15 && b == 0) { for (int i = 0; i < s.length; i++) s.data[i] = th * cos(w0 * i * dt); }
-    else if (th0 <= 15) {
-        double zeta = b / (2*w0);
-        for (int i = 0; i < s.length; i++) { double t = i * dt; s.data[i] = th * exp(-b * t) * cos(w0 * sqrt(1 - zeta*zeta) * t); }
+    
+    DataSeries s;
+    strcpy(s.label, "Angle θ(t) (rad)");
+    strcpy(s.x_label, "Time (s)");
+    s.length = 1000;
+    s.step = second_order_window(zeta, w0) / (s.length - 1);
+    
+    if (linear) {
+        for (int i = 0; i < s.length; i++) s.data[i] = th * second_order_release(zeta, w0, i * s.step);
     } else {
-        double thv = th, w = 0;
-        for (int i = 0; i < s.length; i++) { s.data[i] = thv; double a = -(g/L) * sin(thv) - b * w; w += a * dt; thv += w * dt; }
+        double thv = th, w = 0, dt = s.step / 20;
+        for (int i = 0; i < s.length; i++) {
+            s.data[i] = thv;
+            for (int k = 0; k < 20; k++) {
+                w = (w - (g/L) * sin(thv) * dt) / (1 + b * dt);
+                thv += w * dt;
+            }
+        }
+        printf("Nonlinear behavior\n");
     }
-    if (th0 > 15) printf("Nonlinear behavior\n");
     plot_ascii(&s); save_to_file(&s); save_to_lab(&s, "Pendulum data saved"); go_back();
 }
 
@@ -223,13 +217,11 @@ void mechanical_suite(void) {
     while (1) {
         print_header("Mechanical Calculator");
         printf("1. Beam Deflection\n2. Spring-Mass-Damper\n3. Simple Pendulum\n4. Unit Converter\n5. Quick Calculator\n6. Back\n\nSelect: ");
-        if (scanf("%d", &c) != 1 || c < 1 || c > 6) {
-            flush_input();
+        if (!read_choice(1, 6, &c)) {
             printf("\n*** Invalid - choose 1-6 ***\n");
             go_back();
             continue;
         }
-        flush_input();
         if (c == 1) cantilever_beam_deflection();
         else if (c == 2) spring_mass_damper_sim();
         else if (c == 3) simple_pendulum_sim();

@@ -10,6 +10,8 @@ gcc -Wall -Wextra -o apex \
     finance.c \
     analytics.c \
     utils.c \
+    input.c \
+    second_order.c \
     file_import.c \
     productivity.c \
     control.c \
