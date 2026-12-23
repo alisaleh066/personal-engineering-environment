@@ -5,7 +5,7 @@ def plot_trades(filename):
     pairs = []
     pnls = []
     
-    with open(filename, 'r') as f:
+    with open(filename, 'r', encoding='utf-8') as f:
         next(f)
         for line in f:
             parts = line.strip().split(',')

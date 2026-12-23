@@ -79,9 +79,19 @@ chmod +x compile.sh
 ./compile.sh
 ```
 
+On Windows (PowerShell):
+```powershell
+.\compile.bat
+```
+
 ### Run
 ```bash
 ./apex
+```
+
+On Windows (PowerShell):
+```powershell
+.\apex.exe
 ```
 
 ## Project Structure
@@ -108,7 +118,8 @@ chmod +x compile.sh
 ├── plot_step.py           # Step response plots
 ├── plot_forex.py          # Trading graphs
 ├── pomodoro.py            # Visual timer
-└── compile.sh             # Build script
+├── compile.sh             # Build script (Linux/macOS)
+└── compile.bat            # Build script (Windows)
 ```
 
 ## File Outputs

@@ -226,7 +226,7 @@ static void run_full_tests(int *passed, int *failed) {
     }
     
     printf("[PYTHON] Availability... ");
-    int ret = system("python3 --version > /dev/null 2>&1");
+    int ret = system(PYTHON_CHECK);
     if (ret == 0) {
         printf("PASS\n");
         (*passed)++;
